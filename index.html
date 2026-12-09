@@ -988,9 +988,12 @@ var MILESTONES = [
 ];
 
 // Change orders / credits that adjust the contract value. Positive = adds to contract, negative = credit.
-// keys: Story Book invoices whose phase contains a key are counted as paid toward that adjustment (leave empty for credits)
+// keys: Story Book invoices whose phase contains a key are counted toward that adjustment instead of a milestone (leave empty for credits)
+// Signed total price on the March 31 revised proposal
+var CONTRACT_PRICE = 470350;
+
 var ADJUSTMENTS = [
-  {keys:['stair'], label:'Stairs adjustment',                   amount:3000,  note:'Change order'},
+  {keys:['framing change','inv 12','inv12','amp012','amp 012'], label:'Framing changes — windows & first floor (AMP012)', amount:3000, note:'Change order: billed on AMP012, balance rolled into AMP014'},
   {keys:[],        label:'Town fine — Story Book covering',     amount:-2000, note:'Credit: owner paid fine, deducted from contract'}
 ];
 
@@ -1008,9 +1011,19 @@ function renderMilestoneBalance(){
     return i.payee && i.payee.toLowerCase().indexOf('story book') > -1 && !i.excludeFromDraw;
   });
 
+  // Items tagged to a contract adjustment are counted there, not in a milestone
+  function adjMatch(i, a){
+    if(!i.phase || !a.keys.length) return false;
+    var p = i.phase.toLowerCase();
+    return a.keys.some(function(k){ return p.indexOf(k) > -1; });
+  }
+  var adjIds = [];
+  gcItems.forEach(function(i){ if(ADJUSTMENTS.some(function(a){ return adjMatch(i,a); })) adjIds.push(i.id); });
+  var msItems = gcItems.filter(function(i){ return adjIds.indexOf(i.id) === -1; });
+
   // For each milestone, sum paid and expected labor invoices whose phase contains that milestone key (case-insensitive)
   var rows = MILESTONES.map(function(ms){
-    var matched = gcItems.filter(function(i){
+    var matched = msItems.filter(function(i){
       if(!i.phase) return false;
       var p = i.phase.toLowerCase();
       return ms.keys.some(function(k){ return p.indexOf(k) > -1; });
@@ -1024,11 +1037,7 @@ function renderMilestoneBalance(){
 
   // Contract adjustments (change orders and credits)
   var adjRows = ADJUSTMENTS.map(function(a){
-    var matched = a.keys.length ? gcItems.filter(function(i){
-      if(!i.phase) return false;
-      var p = i.phase.toLowerCase();
-      return a.keys.some(function(k){ return p.indexOf(k) > -1; });
-    }) : [];
+    var matched = gcItems.filter(function(i){ return adjMatch(i,a); });
     var paid = matched.filter(function(i){return i.paid;}).reduce(function(s,i){return s+i.amount;},0);
     var remaining = a.amount < 0 ? a.amount : Math.max(0, a.amount - paid);
     var pct = a.amount > 0 ? Math.min(100, Math.round(paid / a.amount * 100)) : null;
@@ -1039,7 +1048,7 @@ function renderMilestoneBalance(){
   var matchedIds = [];
   adjRows.forEach(function(r){ r.matched.forEach(function(i){ matchedIds.push(i.id); }); });
   MILESTONES.forEach(function(ms){
-    gcItems.forEach(function(i){
+    msItems.forEach(function(i){
       if(!i.phase) return;
       var p = i.phase.toLowerCase();
       if(ms.keys.some(function(k){ return p.indexOf(k) > -1; })){
@@ -1051,7 +1060,8 @@ function renderMilestoneBalance(){
   var unmatchedPaid = unmatched.filter(function(i){return i.paid;}).reduce(function(s,i){return s+i.amount;},0);
   var unmatchedTotal = unmatched.reduce(function(s,i){return s+i.amount;},0);
 
-  var baseContracted = MILESTONES.reduce(function(s,m){return s+m.contracted;},0);
+  var lineItemSum = MILESTONES.reduce(function(s,m){return s+m.contracted;},0);
+  var baseContracted = CONTRACT_PRICE; // signed total price; Exhibit B line items don't add up to it exactly
   var adjTotal = ADJUSTMENTS.reduce(function(s,a){return s+a.amount;},0);
   var totalContracted = baseContracted + adjTotal;
   var totalPaid = rows.reduce(function(s,r){return s+r.paid;},0) + adjRows.reduce(function(s,r){return s+r.paid;},0) + unmatchedPaid;
@@ -1090,7 +1100,7 @@ function renderMilestoneBalance(){
   // Exhibit B subtotal, then contract adjustments
   if(adjRows.length){
     html += '<div class="ms-row" style="background:#F7F5F0">'
-      +'<div class="ms-cell" style="font-weight:600">Exhibit B subtotal</div>'
+      +'<div class="ms-cell" style="font-weight:600">Contract price'+(lineItemSum!==baseContracted?'<div style="font-size:11px;font-weight:400;color:#8B2020;margin-top:2px">Exhibit B line items add up to '+money(lineItemSum)+' ('+moneySigned(lineItemSum-baseContracted)+' vs. contract)</div>':'')+'</div>'
       +'<div class="ms-cell" style="text-align:right;font-weight:600">'+money(baseContracted)+'</div>'
       +'<div class="ms-cell"></div><div class="ms-cell"></div><div class="ms-pbar-wrap ms-progress"></div>'
     +'</div>';
